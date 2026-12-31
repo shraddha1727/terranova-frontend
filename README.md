@@ -1,6 +1,49 @@
 # TERRANOVA Web
 
-**Charge Smart. Travel Further.**
+**React + Vite frontend for TERRANOVA, a smart EV charging platform: a public landing page, a driver portal for finding, booking and paying for charging slots, and an operator admin console.**
+
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![React Router 7](https://img.shields.io/badge/React_Router-7-CA4245?logo=reactrouter&logoColor=white)](https://reactrouter.com/)
+[![Leaflet](https://img.shields.io/badge/Leaflet-OpenStreetMap-199900?logo=leaflet&logoColor=white)](https://leafletjs.com/)
+[![Deployed on Vercel](https://img.shields.io/badge/Vercel-live-000000?logo=vercel&logoColor=white)](https://terranova-frontend-wheat.vercel.app)
+
+**Live demo:** <https://terranova-frontend-wheat.vercel.app> (the backend runs on a free Render instance, so the first request after idle can take about a minute)
+**Backend:** [terranova-backend](https://github.com/shraddha1727/terranova-backend) (Java 17, Spring Boot 3.5, MongoDB)
+
+## Contents
+
+- [Overview](#overview)
+- [Tech stack](#tech-stack)
+- [Key engineering decisions](#key-engineering-decisions)
+- [Screenshots](#screenshots)
+- [Getting started](#getting-started)
+- [Environment variables](#environment-variables)
+- [Scripts](#scripts)
+- [Demo credentials](#demo-credentials)
+- [Routes](#routes)
+- [Payments](#payments)
+- [Motion and accessibility](#motion-and-accessibility)
+- [Dev proxy](#dev-proxy)
+- [Auth flow](#auth-flow)
+- [Project structure](#project-structure)
+- [Brand](#brand)
+- [Deployment](#deployment)
+- [Limitations and roadmap](#limitations-and-roadmap)
+- [Author](#author)
+
+## Overview
+
+Finding a free EV charger, reserving it for a specific window, paying and then proving at the
+station that the slot is yours is still a fragmented experience, and operators have little
+visibility into how their points are used. TERRANOVA Web is the browser client for a platform
+that joins those pieces up. Drivers search stations on an OpenStreetMap map, book 30 to 240
+minute slots against live availability, pay with Razorpay, a wallet or a demo gateway, check in
+with a QR code and watch a live charging session. Operators get a separate admin console for
+stations, points, bookings, users, payments, complaints, feedback and revenue reports. The app
+is a single React 19 SPA that talks to the Spring Boot API over axios with JWT auth, and every
+page degrades gracefully when the API is unreachable.
 
 The TERRANOVA website is one React app with three parts:
 
@@ -10,7 +53,7 @@ The TERRANOVA website is one React app with three parts:
 
 Drivers and admins sign in on the same page, `/login`, which has an **EV driver / Admin** toggle.
 
-It talks to the Spring Boot backend (`../terranova-backend`). All endpoints, field names and enums follow `../API_CONTRACT.md`.
+It talks to the Spring Boot backend in [terranova-backend](https://github.com/shraddha1727/terranova-backend). Endpoint paths, field names and enums are mirrored from the backend's DTOs into `src/lib/api.js` and `src/lib/constants.js`.
 
 ## Tech stack
 
@@ -24,11 +67,54 @@ It talks to the Spring Boot backend (`../terranova-backend`). All endpoints, fie
 | Maps | react-leaflet + leaflet, using OpenStreetMap tiles (free, no API key) |
 | Icons | lucide-react |
 | Fonts | Space Grotesk (headings) + Inter (body), from Google Fonts |
+| QR | `qrcode.react` to render check-in codes, `html5-qrcode` to scan them in the admin console |
+| Lint | oxlint |
+
+## Key engineering decisions
+
+- **Role-based routing with a single guard (`src/admin/ProtectedRoute.jsx`).** One component
+  protects both `/app/*` (role `USER`) and `/admin/*` (role `ADMIN`). Signed-out visitors are
+  redirected to the matching login mode with the requested path in router state so they return
+  to it after signing in; a signed-in account with the wrong role is sent to its own home
+  instead of an error page.
+- **Session handling in one axios instance (`src/lib/api.js`).** A request interceptor attaches
+  the `Bearer` token from `localStorage`; a response interceptor clears the session on `401` and
+  redirects to `/login?mode=user|admin&expired=1` based on the area the user was in. Login,
+  register and change-password are explicitly excluded, so a wrong password never logs someone
+  out. `errorMessage()` turns the backend's contract-format errors (including per-field
+  `details`) into a single readable string used by every page.
+- **Razorpay Checkout loaded on demand (`src/lib/razorpay.js`).** `checkout.js` is injected only
+  when a user picks Razorpay, with a memoised loading promise so concurrent calls share one
+  script tag. `openRazorpayCheckout()` wraps the SDK callbacks in a promise that resolves with the
+  order/payment/signature triple for server-side verification and rejects with a typed
+  `CheckoutDismissed` error, which the pay page uses to keep the slot held and offer a retry.
+- **Payment options driven by the server.** `GET /payments/config` decides whether Razorpay is
+  offered; the pay page falls back to the wallet, or to the demo gateway when the wallet balance is
+  too low, so the same build works with or without gateway keys.
+- **Booking rules shared with the UI (`src/portal/bookingRules.js`).** The 15-minute payment
+  window and 30-minute cancellation cut-off live in one module used by countdowns, buttons and
+  dialogs, so the client never offers an action the server will refuse. Slot pickers disable
+  booked and past slots from `/points/{id}/availability`, and a `409` on booking refreshes
+  availability instead of failing silently.
+- **Lazy-loaded routes and explicit code splitting (`src/App.jsx`, `vite.config.js`).** Every
+  page outside the landing page is a `React.lazy` chunk behind `Suspense`; heavy dependencies
+  used only by lazy routes (recharts, react-leaflet, leaflet) are pre-bundled through
+  `optimizeDeps` so the dev server does not reload mid-session.
+- **Offline-tolerant pages.** The landing page shows fallback stats and an offline map overlay,
+  admin pages render error states with a retry button, and polling (unread count every 30 s,
+  live sessions every 3 to 5 s) is scoped to the components that need it.
+
+## Screenshots
+
+Screenshots coming soon.
+
+<!-- add images under docs/screenshots and reference them here -->
 
 ## Getting started
 
 ```bash
-cd terranova-web
+git clone https://github.com/shraddha1727/terranova-frontend.git
+cd terranova-frontend
 npm install
 cp .env.example .env        # optional; the default already points to localhost:8080
 npm run dev                 # http://localhost:5173
@@ -120,7 +206,7 @@ The backend seeds both accounts. The login page has a fill button for each.
 
 Wallet top-ups work the same way: Razorpay (`/wallet/topup/order` then `/wallet/topup/verify`) or the demo top-up (`/wallet/topup/mock`).
 
-## Motion & accessibility
+## Motion and accessibility
 
 The landing page fades sections in as they scroll into view (IntersectionObserver), shows an animated charging graphic and has a scrolling trust strip. When `prefers-reduced-motion: reduce` is set, the scroll animation is skipped and all CSS animations and transitions are effectively switched off.
 
@@ -188,3 +274,23 @@ src/
 | Lime accents | `#B6F09C` (`lime-soft`), `#7ED957` (`lime-bright`) |
 | Background | off-white `#F6F7F3` (`paper`) |
 | Text | near-black `#0F1A17` (`ink`) |
+
+## Deployment
+
+The app is deployed on Vercel at <https://terranova-frontend-wheat.vercel.app>. `vercel.json`
+rewrites every path to `/index.html` so client-side routes work on refresh. Set `VITE_API_URL`
+in the Vercel project to the Render backend URL (with the `/api` suffix and no trailing slash);
+the backend's `CORS_ALLOWED_ORIGINS` must include the Vercel origin.
+
+## Limitations and roadmap
+
+- **Cold starts.** The backend runs on Render's free tier, so the first request after idle can take about a minute; the UI shows loading states but does not yet explain the delay.
+- **JWT in `localStorage`.** Tokens are readable by any script on the page. Moving to an httpOnly cookie would need matching changes on the backend.
+- **No automated tests.** Pages are verified manually; component tests (Vitest + Testing Library) for the booking flow and `ProtectedRoute` are the first candidates.
+- **Polling, not push.** Notifications and live sessions poll on an interval. Server-sent events or WebSockets would reduce traffic and latency.
+- **Razorpay test mode only.** The checkout flow uses test keys; live mode is a configuration change on the backend.
+- **Plain JavaScript.** The codebase is JSX without TypeScript; the API helpers in `src/lib/api.js` are the natural place to start adding types.
+
+## Author
+
+Built by [Shraddha](https://github.com/shraddha1727).
